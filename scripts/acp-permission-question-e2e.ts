@@ -419,6 +419,15 @@ try {
     ],
     "The phone moves a private field last, so the first step on each screen must show the introduction.",
   );
+  const describedOpen = await answerAppForm(
+    "private field before a described field",
+    { approval_choice: ["Allow once"] },
+    { fields: { ...secretTitle, reason: { type: "string", title: "Reason", description: "Why do you delete it?" } } },
+  );
+  assert.deepEqual(describedOpen.questions, [
+    { question: "Allow OpenBot to use reset_password?", detail: "Delete Team sync" },
+    { question: "Why do you delete it?", detail: "Delete Team sync" },
+  ]);
   const secretText = await answerAppForm(
     "typed text, title with a secret word",
     { approval_choice: ["e2e-private"] },

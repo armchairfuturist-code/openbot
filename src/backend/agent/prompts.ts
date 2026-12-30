@@ -266,13 +266,14 @@ function titleAsQuestion(question: AgentPromptQuestion, property: unknown): Agen
 function ownFieldQuestions(questions: AgentPromptQuestion[], params: unknown): AgentPromptQuestion[] {
   if (questions.length < 2) return questions;
   const properties = getRecord(getRecord(params, "requestedSchema"), "properties") ?? {};
-  const introduction = getString(params, "message")?.trim();
+  const introduction = getString(params, "message")?.trim().slice(0, INPUT_LIMITS.promptQuestion);
   const firstOpen = questions.findIndex(({ isSecret }) => !isSecret);
   return questions.map((question, index) => {
     const own = titleAsQuestion(question, properties[question.id]);
-    if (!introduction || own.question === question.question || (index !== 0 && index !== firstOpen)) return own;
-    const room = INPUT_LIMITS.promptQuestion - (question.detail ? question.detail.length + 1 : 0);
-    const detail = [introduction.slice(0, Math.max(0, room)), question.detail].filter(Boolean).join(" ");
+    if (!introduction || (index !== 0 && index !== firstOpen)) return own;
+    if (own.question === introduction || own.detail?.startsWith(introduction)) return own;
+    const room = INPUT_LIMITS.promptQuestion - (own.detail ? own.detail.length + 1 : 0);
+    const detail = [introduction.slice(0, Math.max(0, room)), own.detail].filter(Boolean).join(" ");
     return { ...own, detail };
   });
 }
