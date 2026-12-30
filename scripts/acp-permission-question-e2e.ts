@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { ConversationSnapshot } from "@openbot/contracts/ipc";
+import type { AgentPromptQuestion, ConversationSnapshot } from "@openbot/contracts/ipc";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
 import { AttentionRegistry } from "../src/backend/agent/attention-registry";
@@ -52,17 +52,24 @@ interface FormCase {
   sentToAgent: string[];
   refusal: string | null;
   card: unknown;
+  questions: ShownQuestion[];
+}
+
+interface ShownQuestion {
+  question: string;
+  detail: string | null;
 }
 
 interface Report {
   passed: boolean;
   cases: Partial<Record<Mode, Case>>;
   appForms: Record<string, FormCase>;
+  agentForms: Record<string, { questions: ShownQuestion[]; outcome: string | undefined }>;
   failure?: string;
 }
 
 const root = await mkdtemp(join(tmpdir(), "openbot-acp-permission-question-e2e-"));
-const report: Report = { passed: false, cases: {}, appForms: {} };
+const report: Report = { passed: false, cases: {}, appForms: {}, agentForms: {} };
 const clients: AgentClient[] = [];
 const sentToAgent: string[] = [];
 let agentThreadTakesMessages = true;
@@ -158,6 +165,37 @@ async function runCase(client: AgentClient, thread: string, flags: string, log: 
   };
 }
 
+function shownQuestions(questions: readonly AgentPromptQuestion[]): ShownQuestion[] {
+  return questions.map(({ question, detail }) => ({ question, detail: detail ?? null }));
+}
+
+async function answerAgentForm(
+  client: AgentClient,
+  thread: string,
+  log: string,
+  mode: string,
+  answers: Record<string, string[]>,
+) {
+  const card = nextRequest(client, opensCard);
+  const ended = turnEnd(client, thread);
+  await runCauseEffect(
+    client.request(
+      "turn/start",
+      { threadId: thread, input: [{ type: "text", text: mode, text_elements: [] }] },
+      (value) => value,
+    ),
+  );
+  const request = await within(card, `the ${mode} card`);
+  client.respond(request.id, {
+    answers: Object.fromEntries(Object.entries(answers).map(([id, values]) => [id, { answers: values }])),
+  });
+  await within(ended, `the ${mode} turn`);
+  const entry = (await readJsonl<LogEntry>(log)).find(({ event, text }) => event === "outcome" && text === mode);
+  const result = { questions: shownQuestions(promptQuestions(request.params)), outcome: entry?.outcome };
+  report.agentForms[mode] = result;
+  return result;
+}
+
 const APPROVAL_FIELD: DynamicRecord = {
   type: "string",
   title: "Allow OpenBot to use delete_event?",
@@ -192,6 +230,7 @@ async function answerAppForm(
   );
   const prompt = registry.pendingPrompts()[0];
   assert.ok(prompt, `The ${name} card must open.`);
+  const questions = shownQuestions(prompt.questions);
   let refusal: string | null = null;
   try {
     await runCauseEffect(registry.respondToPrompt({ requestId: prompt.requestId, answers }));
@@ -207,6 +246,7 @@ async function answerAppForm(
     sentToAgent: sentToAgent.slice(sentBefore),
     refusal,
     card: snapshot.messages.at(-1)?.questionPrompt?.resolution,
+    questions,
   };
   report.appForms[name] = result;
   return result;
@@ -303,10 +343,29 @@ try {
   assert.equal(permission.agentOutcome, "reject_once");
   report.cases.permission = permission;
 
+  const twoQuestions = await answerAgentForm(client, thread, log, "form with two questions", {
+    changes: ["Close the port"],
+    window: ["Sunday"],
+  });
+  assert.deepEqual(
+    twoQuestions.questions,
+    [
+      { question: "Which changes do you want?", detail: "The server check found two problems." },
+      { question: "When can the server restart?", detail: null },
+    ],
+    "Each step must ask its own question, and only the first shows the introduction.",
+  );
+  assert.equal(twoQuestions.outcome, '{"action":"accept","content":{"changes":["c1"],"window":"Sunday"}}');
+
+  const oneQuestion = await answerAgentForm(client, thread, log, "form with one question", { database: ["SQLite"] });
+  assert.deepEqual(oneQuestion.questions, [{ question: "Which database do you want?", detail: null }]);
+  assert.equal(oneQuestion.outcome, '{"action":"accept","content":{"database":"SQLite"}}');
+
   const typedLabel = await answerAppForm("typed choice", { approval_choice: [" allow ONCE "] });
   assert.equal(typedLabel.action, "accept");
   assert.deepEqual(typedLabel.content, { approval_choice: "ALLOW_ONCE" }, "A typed label must select its choice.");
   assert.deepEqual(typedLabel.sentToAgent, []);
+  assert.deepEqual(typedLabel.questions, [{ question: "Delete Team sync", detail: null }]);
 
   const rawValue = await answerAppForm("raw choice value", { approval_choice: ["ALLOW_TOOL_ALWAYS"] });
   assert.deepEqual(rawValue.content, { approval_choice: "ALLOW_TOOL_ALWAYS" }, "The form's own value must stay valid.");
@@ -344,6 +403,22 @@ try {
     { fields: secretTitle },
   );
   assert.deepEqual(secretLabel.content, { approval_choice: "ALLOW_ONCE" });
+  const privateFirst = await answerAppForm(
+    "private field first",
+    { approval_choice: ["Allow once"] },
+    {
+      fields: { ...secretTitle, note: { type: "string", title: "Note" }, reason: { type: "string", title: "Reason" } },
+    },
+  );
+  assert.deepEqual(
+    privateFirst.questions,
+    [
+      { question: "Allow OpenBot to use reset_password?", detail: "Delete Team sync" },
+      { question: "Note", detail: "Delete Team sync" },
+      { question: "Reason", detail: null },
+    ],
+    "The phone moves a private field last, so the first step on each screen must show the introduction.",
+  );
   const secretText = await answerAppForm(
     "typed text, title with a secret word",
     { approval_choice: ["e2e-private"] },
