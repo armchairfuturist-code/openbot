@@ -571,6 +571,23 @@ export function QuestionPromptBubble(props: QuestionPromptBubbleProps) {
     );
   }
 
+  function QuestionDetail(detailProps: { text: string }) {
+    return (
+      <Show
+        when={!isBlockQuestion(detailProps.text)}
+        fallback={
+          <div class="ui-block-subtitle question-prompt-detail">
+            <QuestionBody question={detailProps.text} onOpenLink={props.onOpenLink} />
+          </div>
+        }
+      >
+        <Questionnaire.Description class="ui-block-subtitle question-prompt-detail">
+          <QuestionText question={detailProps.text} />
+        </Questionnaire.Description>
+      </Show>
+    );
+  }
+
   function QuestionPage(pageProps: { question: AgentPromptQuestion; page: number }) {
     const question = () => pageProps.question;
     const choices = () => hasOptions(question());
@@ -624,13 +641,7 @@ export function QuestionPromptBubble(props: QuestionPromptBubbleProps) {
                 {t("app.questionnaire.step", { current: pageProps.page + 1, total: total() })}
               </span>
             </Show>
-            <Show when={detail(question())}>
-              {(text) => (
-                <Questionnaire.Description class="ui-block-subtitle question-prompt-detail">
-                  <DirectedText text={text()} />
-                </Questionnaire.Description>
-              )}
-            </Show>
+            <Show when={detail(question())}>{(text) => <QuestionDetail text={text()} />}</Show>
           </div>
         </header>
         <Show
