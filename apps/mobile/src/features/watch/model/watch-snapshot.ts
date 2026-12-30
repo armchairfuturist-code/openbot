@@ -15,11 +15,11 @@ import {
   type WatchAgent,
   type WatchChannel,
   type WatchFaces,
-  type WatchQuestion,
   type WatchSnapshot,
   type WatchWait,
   watchAgentsWithinLimit,
   watchChannelsWithinLimit,
+  watchQuestion,
   watchText,
   watchTimestamp,
 } from "@openbot/contracts/watch-protocol";
@@ -220,15 +220,7 @@ function questionWait(wait: MobileThreadWait, conversation: MobileConversation |
   return {
     kind: "question",
     requestId: String(wait.requestId),
-    questions: questions.slice(0, 10).map(
-      (question): WatchQuestion => ({
-        id: question.id,
-        header: watchText(question.header, 80) ?? "",
-        question: watchText(question.question) ?? question.header,
-        options: (question.options ?? []).map((option) => option.label).slice(0, 8),
-        multiSelect: question.multiSelect === true,
-      }),
-    ),
+    questions: questions.slice(0, 10).map(watchQuestion),
   };
 }
 

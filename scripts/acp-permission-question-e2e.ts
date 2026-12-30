@@ -203,6 +203,8 @@ const APPROVAL_FIELD: DynamicRecord = {
   enumNames: ["Allow once", "Always allow this tool", "Don't allow"],
 };
 
+const PLACES = Array.from({ length: 300 }, (_, index) => `Place number ${index}`);
+
 async function answerAppForm(
   name: string,
   answers: Record<string, string[]>,
@@ -428,6 +430,20 @@ try {
     { question: "Allow OpenBot to use reset_password?", detail: "Delete Team sync" },
     { question: "Why do you delete it?", detail: "Delete Team sync" },
   ]);
+  const longList = await answerAppForm(
+    "more choices than the text can hold",
+    { approval_choice: ["Allow once"], place: ["Place 1"] },
+    {
+      fields: {
+        approval_choice: { ...APPROVAL_FIELD, enum: ["ALLOW_ONCE", ...PLACES], enumNames: ["Allow once", ...PLACES] },
+        place: { type: "string", title: "Place" },
+      },
+    },
+  );
+  assert.ok(
+    longList.questions[0]?.detail?.startsWith("Delete Team sync "),
+    "A long list must not cut the introduction.",
+  );
   const secretText = await answerAppForm(
     "typed text, title with a secret word",
     { approval_choice: ["e2e-private"] },

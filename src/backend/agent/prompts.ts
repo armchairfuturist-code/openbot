@@ -272,9 +272,8 @@ function ownFieldQuestions(questions: AgentPromptQuestion[], params: unknown): A
     const own = titleAsQuestion(question, properties[question.id]);
     if (!introduction || (index !== 0 && index !== firstOpen)) return own;
     if (own.question === introduction || own.detail?.startsWith(introduction)) return own;
-    const room = INPUT_LIMITS.promptQuestion - (own.detail ? own.detail.length + 1 : 0);
-    const detail = [introduction.slice(0, Math.max(0, room)), own.detail].filter(Boolean).join(" ");
-    return { ...own, detail };
+    const detail = [introduction, own.detail].filter(Boolean).join(" ");
+    return { ...own, detail: detail.slice(0, INPUT_LIMITS.promptQuestion) };
   });
 }
 
