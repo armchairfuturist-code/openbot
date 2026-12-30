@@ -1,4 +1,4 @@
-import type { AgentPromptQuestion } from "./ipc-conversation-messages";
+import { type AgentPromptQuestion, promptQuestionDetail } from "./ipc-conversation-messages";
 import { isDynamicRecord, isString } from "./runtime-values";
 import type { ServerAppearanceShape } from "./team-protocol/host-appearance-v1";
 import { ANDROID_PUSH_TOKEN_PATTERN } from "./team-protocol/push-notifications-android-v1";
@@ -328,19 +328,14 @@ export function watchText(value: string | null | undefined, limit = WATCH_TEXT_L
   return text.length <= limit ? text : `${text.slice(0, limit - 1)}…`;
 }
 
-export function watchQuestion({
-  id,
-  header,
-  question,
-  detail,
-  options,
-  multiSelect,
-}: AgentPromptQuestion): WatchQuestion {
+export function watchQuestion(question: AgentPromptQuestion): WatchQuestion {
+  const { id, header, options, multiSelect, maxChoices } = question;
+  const detail = promptQuestionDetail(question, () => "")?.trim();
   return {
     id,
-    header: question.startsWith(header) ? "" : (watchText(header, 80) ?? ""),
-    question: watchText([question, detail].filter(Boolean).join("\n")) ?? header,
+    header: question.question.startsWith(header) ? "" : (watchText(header, 80) ?? ""),
+    question: watchText([question.question, detail].filter(Boolean).join("\n")) ?? header,
     options: (options ?? []).map((option) => option.label).slice(0, 8),
-    multiSelect: multiSelect === true,
+    multiSelect: multiSelect === true && maxChoices !== 1,
   };
 }
